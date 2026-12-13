@@ -1,41 +1,57 @@
-# 5G Core Network Honeypot & TCP Tarpit 🍯🕸️
+# 5G Core Honeypot & TCP Tarpit 🍯
 
-## 📌 Project Overview
-A specialized security tool designed for **Active Defense and Deception** in telecommunications infrastructure. This project simulates a vulnerable 5G Core Router interface to lure attackers, harvest threat intelligence, and neutralize threats using a **TCP Tarpit** mechanism.
+A small **deception and active-defense lab**. It listens on TCP port 2222, presents a fake 5G core router admin banner, logs the password an intruder tries, then holds the connection open and drips data slowly to tie up automated scanners.
 
-## 🛡️ Key Features
-- **Deception Engineering:** Presents a realistic, fake "Vodafone 5G Core Router" banner to attract unauthorized access attempts.
-- **Threat Intelligence:** Captures and logs the specific credentials/passwords used by attackers for dictionary attack analysis.
-- **TCP Tarpit (The Trap):** Instead of dropping connections, the system holds the TCP session open indefinitely, sending 1-byte packets to freeze the attacker's automated scanning tools and waste their resources.
-- **Dockerized:** Fully containerized for easy deployment as a security microservice.
+> ⚠️ **For education and authorized lab environments only.** Run it on networks you own or have written permission to test. Do not expose it to the internet without understanding the legal and operational risks.
 
-## 🚀 How to Run
+## How it works
 
-### Using Python
-1. Ensure Python 3.x is installed.
-2. Run the honeypot:
-   ```bash
-   python3 tarpit.py
-Test the connection (as an attacker):
+```mermaid
+sequenceDiagram
+    participant A as Scanner / attacker
+    participant H as tarpit.py :2222
+    A->>H: TCP connect
+    H-->>A: Fake "5G Core Router" banner + Password:
+    A->>H: Password attempt
+    Note over H: Log source IP + attempted password
+    loop every 10 s
+        H-->>A: "......"
+    end
+    A--xH: Disconnect (logged)
+```
 
-Bash
+## Run it
+
+**Python**
+
+```bash
+python3 tarpit.py
+# in another terminal, play the attacker:
 nc localhost 2222
-Using Docker
-Bash
-docker build -t 5g-honeypot .
-docker run -p 2222:2222 5g-honeypot
-🧠 Technical Concepts Applied
-Socket Programming: Utilizing Python's socket API for low-level TCP communication.
+```
 
-Exception Handling: Robust management of connection drops and network errors.
+**Docker**
 
-Resource Management: Safe handling of client connections and session timeouts.
+```bash
+docker build -t 5g-honeypot -f dockerfile .
+docker run --rm -p 2222:2222 5g-honeypot
+```
 
-DevSecOps: Integrating security logic directly into the infrastructure layer.
+## What I learned
 
-📂 Project Structure
-tarpit.py: The core logic for the honeypot and tarpit loop.
+- TCP socket lifecycle in Python (`bind`, `listen`, `accept`, `SO_REUSEADDR`)
+- Why tarpits work: automated tools wait on open sessions instead of moving on
+- Deception as a detection signal: any connection to a fake service is suspicious by definition
 
-Dockerfile: Container configuration for isolated deployment.
+## Known limitations
 
-README.md: Project documentation.
+- **One intruder at a time:** the tarpit loop runs on the main thread, so a second connection waits until the first drops. A threaded or `asyncio` version is the next step (my [5G signaling trap](https://github.com/YousefMO17/5g-signaling-trap) uses threads).
+- Logs go to stdout only; no structured log file yet.
+- Attempted passwords are printed in clear text, so treat the output as sensitive.
+
+## Roadmap
+
+- [ ] Handle many connections with `asyncio`
+- [ ] Write JSON logs and ship them to a SIEM (e.g. Wazuh or Elastic) with an alert rule
+- [ ] Map observed behaviour to MITRE ATT&CK techniques (e.g. T1110 Brute Force)
+- [ ] Rate-limit and cap concurrent tarpit sessions
